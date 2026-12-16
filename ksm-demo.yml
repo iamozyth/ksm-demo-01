@@ -1,0 +1,41 @@
+name: KSM Demo
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+env:
+  RECORD_UID: "RohDOkZ7dMKeYOmtHQ_b4Q"
+  KSM_CONFIG: ${{ secrets.KSM_CONFIG }}
+
+jobs:
+  ksm-demo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install KSM CLI
+        run: python3 -m pip install --quiet keeper-secrets-manager-cli
+
+      # 1) Prove the secret is fetched at runtime (never print the value)
+      - name: Fetch secret from Keeper
+        run: |
+          DEMO_USER=$(ksm secret notation "keeper://$RECORD_UID/field/login")
+          DEMO_PWD=$(ksm secret notation "keeper://$RECORD_UID/field/password")
+          echo "::add-mask::$DEMO_PWD"
+          echo "User from Keeper: $DEMO_USER"
+          echo "Password length: ${#DEMO_PWD} characters (value not printed)"
+          echo "Password SHA256 (first 8 chars): $(printf %s "$DEMO_PWD" | sha256sum | cut -c1-8)"
+
+      # 2) Use a custom field and an attached file from the vault
+      - name: Use custom field and attached file
+        run: |
+          DEMO_API_KEY=$(ksm secret notation "keeper://$RECORD_UID/custom_field/apikey")
+          echo "::add-mask::$DEMO_API_KEY"
+          echo "API key loaded: ${#DEMO_API_KEY} characters"
+          ksm secret download -u "$RECORD_UID" --name "demo-cert.pem" --file-output "/tmp/demo-cert.pem"
+          ls -l /tmp/demo-cert.pem
+          rm -f /tmp/demo-cert.pem
