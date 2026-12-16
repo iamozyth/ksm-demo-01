@@ -25,7 +25,7 @@ jobs:
         run: |
           DEMO_USER=$(ksm secret notation "keeper://$RECORD_UID/field/login")
           DEMO_PWD=$(ksm secret notation "keeper://$RECORD_UID/field/password")
-          LOGIN_URL=$(ksm secret notation "keeper://$RECORD_UID/field/login_url")
+          LOGIN_URL=$(ksm secret notation "keeper://$RECORD_UID/field/login-url")
           echo "::add-mask::$DEMO_PWD"
           echo "User from Keeper: $DEMO_USER"
           echo "Password length: ${#DEMO_PWD} characters (value not printed)"
