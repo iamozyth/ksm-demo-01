@@ -1,0 +1,41 @@
+image: python:latest
+ 
+stages:
+  - fetch
+  - use
+  - rotate-demo
+ 
+variables:
+  RECORD_UID: "RohDOkZ7dMKeYOmtHQ_b4Q"
+ 
+before_script:
+  - python3 -m pip install --quiet keeper-secrets-manager-cli
+ 
+# 1) Prove the secret is fetched at runtime (never print the value)
+fetch-secret:
+  stage: fetch
+  script:
+    - export DEMO_USER=$(ksm secret notation "keeper://$RECORD_UID/field/login")
+    - export DEMO_PWD=$(ksm secret notation "keeper://$RECORD_UID/field/password")
+    - 'echo "User from Keeper: $DEMO_USER"'
+    - 'echo "Password length: ${#DEMO_PWD} characters (value not printed)"'
+    - 'echo "Password SHA256 (first 8 chars): $(printf %s "$DEMO_PWD" | sha256sum | cut -c1-8)"'
+ 
+# 2) Use a custom field and an attached file from the vault
+use-secret-and-file:
+  stage: use
+  script:
+    - export DEMO_API_KEY=$(ksm secret notation "keeper://$RECORD_UID/custom_field/apikey")
+    - ksm secret download -u "$RECORD_UID" --name "demo-cert.pem" --file-output "/tmp/demo-cert.pem"
+    - ls -l /tmp/demo-cert.pem
+    - 'echo "API key loaded: ${#DEMO_API_KEY} characters"'
+    - rm -f /tmp/demo-cert.pem
+ 
+# 3) Rotation demo: change the password in Keeper, re-run this job.
+#    The hash changes, nothing in GitLab was touched.
+rotation-check:
+  stage: rotate-demo
+  when: manual
+  script:
+    - export DEMO_PWD=$(ksm secret notation "keeper://$RECORD_UID/field/password")
+    - 'echo "Current password SHA256 (first 8 chars): $(printf %s "$DEMO_PWD" | sha256sum | cut -c1-8)"'
