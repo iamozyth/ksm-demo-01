@@ -1,0 +1,99 @@
+# Keeper Secrets Manager x GitHub Actions x CrowdStrike Falcon API demo
+# Place at: .github/workflows/ksm-crowdstrike-demo.yml
+# Prerequisite: repository secret KSM_CONFIG (Base64 or JSON config)
+# Keeper record needs custom fields: Client_ID, Secret, Base_URL
+# CrowdStrike API client scopes: Hosts (read) and Alerts (read)
+
+name: KSM CrowdStrike Demo
+
+on:
+  workflow_dispatch:
+
+env:
+  RECORD_UID: "RohDOkZ7dMKeYOmtHQ_b4Q"
+  KSM_CONFIG: ${{ secrets.KSM_CONFIG }}
+
+jobs:
+  crowdstrike:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install KSM CLI
+        run: python3 -m pip install --quiet keeper-secrets-manager-cli
+
+      # 1) Fetch API credentials from Keeper and get an OAuth2 token
+      - name: Authenticate to CrowdStrike with secrets from Keeper
+        run: |
+          CS_CLIENT_ID=$(ksm secret notation "keeper://$RECORD_UID/custom_field/Client_ID")
+          CS_SECRET=$(ksm secret notation "keeper://$RECORD_UID/custom_field/Secret")
+          CS_BASE_URL=$(ksm secret notation "keeper://$RECORD_UID/custom_field/Base_URL")
+          CS_BASE_URL="${CS_BASE_URL%/}"
+          echo "::add-mask::$CS_CLIENT_ID"
+          echo "::add-mask::$CS_SECRET"
+
+          RESPONSE=$(curl -s -X POST "$CS_BASE_URL/oauth2/token" \
+            -d "client_id=$CS_CLIENT_ID" \
+            -d "client_secret=$CS_SECRET")
+          TOKEN=$(echo "$RESPONSE" | jq -r '.access_token // empty')
+          if [ -z "$TOKEN" ]; then
+            echo "Authentication failed. API response:"
+            echo "$RESPONSE" | jq -r '.errors[]?.message // .'
+            exit 1
+          fi
+          echo "::add-mask::$TOKEN"
+          echo "CS_BASE_URL=$CS_BASE_URL" >> "$GITHUB_ENV"
+          echo "CS_TOKEN=$TOKEN" >> "$GITHUB_ENV"
+          echo "Authenticated to $CS_BASE_URL (token not printed)"
+
+      # 2) List hosts
+      - name: List CrowdStrike hosts
+        run: |
+          RESP=$(curl -s -H "Authorization: Bearer $CS_TOKEN" \
+            "$CS_BASE_URL/devices/queries/devices/v1?limit=10")
+          TOTAL=$(echo "$RESP" | jq -r '.meta.pagination.total // 0')
+          IDS=$(echo "$RESP" | jq -r '.resources[]?')
+          echo "Total hosts: $TOTAL"
+          if [ -z "$IDS" ]; then echo "No hosts returned"; exit 0; fi
+
+          ARGS=()
+          for id in $IDS; do ARGS+=(--data-urlencode "ids=$id"); done
+          DETAILS=$(curl -s -G -H "Authorization: Bearer $CS_TOKEN" \
+            "${ARGS[@]}" "$CS_BASE_URL/devices/entities/devices/v2")
+
+          {
+            echo "### CrowdStrike hosts (first 10 of $TOTAL)"
+            echo "| Hostname | Platform | OS | Last seen |"
+            echo "|---|---|---|---|"
+            echo "$DETAILS" | jq -r '.resources[] | "| \(.hostname // "-") | \(.platform_name // "-") | \(.os_version // "-") | \(.last_seen // "-") |"'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # 3) Latest alerts (replacement for the retired Detects API)
+      - name: List latest CrowdStrike alerts
+        run: |
+          CODE=$(curl -s -o ids.json -w "%{http_code}" \
+            -H "Authorization: Bearer $CS_TOKEN" \
+            "$CS_BASE_URL/alerts/queries/alerts/v2?limit=5&sort=created_timestamp.desc")
+          if [ "$CODE" != "200" ]; then
+            echo "Alerts query failed (HTTP $CODE)."
+            echo "Check that the API client has the Alerts (read) scope."
+            jq -r '.errors[]?.message' ids.json
+            exit 0
+          fi
+          COUNT=$(jq '.resources | length' ids.json)
+          echo "Alerts returned: $COUNT"
+          if [ "$COUNT" = "0" ]; then exit 0; fi
+
+          curl -s -X POST -H "Authorization: Bearer $CS_TOKEN" \
+            -H "Content-Type: application/json" \
+            -d "$(jq -c '{composite_ids: .resources}' ids.json)" \
+            "$CS_BASE_URL/alerts/entities/alerts/v2" > alerts.json
+
+          {
+            echo "### Latest CrowdStrike alerts"
+            echo "| Created | Severity | Name | Host | Status |"
+            echo "|---|---|---|---|---|"
+            jq -r '.resources[] | "| \(.created_timestamp // "-") | \(.severity // "-") | \(.name // "-") | \(.device.hostname // "-") | \(.status // "-") |"' alerts.json
+          } | tee -a "$GITHUB_STEP_SUMMARY"
