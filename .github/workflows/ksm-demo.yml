@@ -36,6 +36,3 @@ jobs:
           DEMO_API_KEY=$(ksm secret notation "keeper://$RECORD_UID/custom_field/apikey")
           echo "::add-mask::$DEMO_API_KEY"
           echo "API key loaded: ${#DEMO_API_KEY} characters"
-          ksm secret download -u "$RECORD_UID" --name "demo-cert.pem" --file-output "/tmp/demo-cert.pem"
-          ls -l /tmp/demo-cert.pem
-          rm -f /tmp/demo-cert.pem
