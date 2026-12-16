@@ -6,7 +6,7 @@ on:
     branches: [main]
 
 env:
-  RECORD_UID: "RohDOkZ7dMKeYOmtHQ_b4Q"
+  RECORD_UID: "K4yKXIIaOuFghRjXDYfIZw"
   KSM_CONFIG: ${{ secrets.KSM_CONFIG }}
 
 jobs:
@@ -25,10 +25,12 @@ jobs:
         run: |
           DEMO_USER=$(ksm secret notation "keeper://$RECORD_UID/field/login")
           DEMO_PWD=$(ksm secret notation "keeper://$RECORD_UID/field/password")
+          LOGIN_URL=$(ksm secret notation "keeper://$RECORD_UID/field/login_url")
           echo "::add-mask::$DEMO_PWD"
           echo "User from Keeper: $DEMO_USER"
           echo "Password length: ${#DEMO_PWD} characters (value not printed)"
           echo "Password SHA256 (first 8 chars): $(printf %s "$DEMO_PWD" | sha256sum | cut -c1-8)"
+          echo "Login URL: $LOGIN_URL"
 
       # 2) Use a custom field and an attached file from the vault
       - name: Use custom field and attached file
