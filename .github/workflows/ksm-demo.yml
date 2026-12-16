@@ -34,5 +34,5 @@ jobs:
       - name: Use custom field and attached file
         run: |
           DEMO_API_KEY=$(ksm secret notation "keeper://$RECORD_UID/custom_field/apikey")
-          echo "::add-mask::$DEMO_API_KEY"
+          echo "$DEMO_API_KEY"
           echo "API key loaded: ${#DEMO_API_KEY} characters"
